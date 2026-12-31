@@ -1,25 +1,33 @@
 {
     "name": "resist/slugger",
-    "description": "Custom slugger and Symfony slugger proxy",
-    "license": "GPL-3.0-only",
+    "description": "Readable, file name friendly slugger with a Symfony slugger wrapper.",
+    "keywords": ["slug", "slugger", "transliteration", "filename", "symfony", "string"],
+    "homepage": "https://github.com/resist/slugger",
+    "license": "Unlicense",
     "type": "library",
-    "minimum-stability": "dev",
-    "prefer-stable": true,
+    "authors": [
+        {
+            "name": "resist",
+            "homepage": "https://resist.hu"
+        }
+    ],
     "autoload": {
-        "classmap": ["src"]
-    },
-    "autoload-dev": {
         "psr-4": {
-            "resist\\Slugger\\Tests\\": "tests/"
+            "resist\\Slugger\\": "src/"
         }
     },
     "require": {
-        "php": "^8.4",
+        "php": "^8.5",
         "ext-mbstring": "*",
-        "symfony/string": "^7.0|^8.0",
-        "symfony/translation-contracts": "^3.4"
+        "symfony/string": "^8.2",
+        "symfony/translation-contracts": "^3.6"
     },
     "require-dev": {
-        "phpunit/phpunit": "^12.0"
+        "nette/tester": "^2.7",
+        "phpstan/phpstan": "^2.3"
+    },
+    "scripts": {
+        "test": "tester tests/ -C",
+        "phpstan": "phpstan analyse"
     }
 }

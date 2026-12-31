@@ -1,19 +1,27 @@
 <?php declare(strict_types=1);
 /**
- * (c) resist
+ * This file is part of the Slugger package
+ * https://github.com/resist/slugger
+ *
+ * (c) 2026 resist | https://resist.hu
  */
 
 namespace resist\Slugger;
 
+use RuntimeException;
 use Symfony\Component\String\AbstractUnicodeString;
 use Symfony\Component\String\Slugger\SluggerInterface;
 use Symfony\Component\String\UnicodeString;
+use function Symfony\Component\String\u;
 
 /**
- * Custom slugger and Symfony slugger proxy
+ * Symfony slugger wrapper with a readable, file name friendly customSlug()
  */
-class Slugger implements SluggerInterface
+final class Slugger implements SluggerInterface
 {
+    /** Hungarian accented letters, to keep them in customSlug() via $allowedChars */
+    public const string HUNGARIAN_ACCENTS = 'áéíóöőúüűÁÉÍÓÖŐÚÜŰ';
+
     public function __construct(
         private readonly SluggerInterface $asciiSlugger,
     )
@@ -21,7 +29,7 @@ class Slugger implements SluggerInterface
     }
 
     /**
-     * @inheritDoc
+     * Symfony's slug, delegated to the wrapped slugger (typically AsciiSlugger)
      */
     public function slug(string $string, string $separator = '-', ?string $locale = null): AbstractUnicodeString
     {
@@ -29,78 +37,50 @@ class Slugger implements SluggerInterface
     }
 
     /**
-     * Custom slugger implementation
-     * Copyright Fatfree Framework: Web()
+     * Readable slug, typically for file names: keeps letters, digits and the explicitly allowed characters.
+     *
+     * Steps:
+     * 1. Every non-ASCII character that is not in $allowedChars is transliterated to ASCII by Symfony String
+     *    (`Á` → `A`, `ß` → `ss`, Cyrillic → Latin). Characters with no ASCII equivalent are dropped.
+     * 2. Every run of characters that are neither letters, digits nor in $allowedChars is replaced by a single
+     *    $replacement (an empty replacement drops them).
+     * 3. Runs of spaces are collapsed to one space, then spaces, `-` and $replacement are trimmed from both ends.
+     * 4. Optionally converted to lowercase (multibyte safe, so kept accents are lowercased too).
+     *
+     * Without allowed characters and lowercasing, it is the same as slug(): Symfony's ASCII slugger.
+     *
+     * Examples with $allowedChars = '. _-', $replacement = '':
+     * `Árvíztűrő tükörfúrógép / Ház: 2.0` → `Arvizturo tukorfurogep Haz 2.0`, and with accents kept
+     * (`$allowedChars = self::HUNGARIAN_ACCENTS.'. _-'`) → `Árvíztűrő tükörfúrógép Ház 2.0`.
+     *
+     * @param string $string Input text
+     * @param string $allowedChars Literal characters to keep as they are (not a regex: `.`, `-`, `]` etc. are safe)
+     * @param string $replacement Inserted in place of each run of disallowed characters
+     * @param bool $convertToLowercase Lowercase the result
+     * @throws RuntimeException On a PCRE failure (e.g. invalid UTF-8 input)
      */
-    public function customSlug(string $string, string $allowedRegexPart = '', string $replacement = '-', bool $convertToLowercase = false): AbstractUnicodeString
+    public function customSlug(string $string, string $allowedChars = '', string $replacement = '-', bool $convertToLowercase = false): AbstractUnicodeString
     {
-        if (empty($allowedRegexPart) && $convertToLowercase === false) {
+        if ($allowedChars === '' && $convertToLowercase === false) {
             return $this->slug($string, $replacement);
         }
 
-        // Read more: https://stackoverflow.com/a/14114443/6144696
-        $diacritics = [
-            'Ǎ'=>'A','А'=>'A','Ā'=>'A','Ă'=>'A','Ą'=>'A','Å'=>'A',
-            'Ǻ'=>'A','Ä'=>'Ae','Á'=>'A','À'=>'A','Ã'=>'A','Â'=>'A',
-            'Æ'=>'AE','Ǽ'=>'AE','Б'=>'B','Ç'=>'C','Ć'=>'C','Ĉ'=>'C',
-            'Č'=>'C','Ċ'=>'C','Ц'=>'C','Ч'=>'Ch','Ð'=>'Dj','Đ'=>'Dj',
-            'Ď'=>'Dj','Д'=>'Dj','É'=>'E','Ę'=>'E','Ё'=>'E','Ė'=>'E',
-            'Ê'=>'E','Ě'=>'E','Ē'=>'E','È'=>'E','Е'=>'E','Э'=>'E',
-            'Ë'=>'E','Ĕ'=>'E','Ф'=>'F','Г'=>'G','Ģ'=>'G','Ġ'=>'G',
-            'Ĝ'=>'G','Ğ'=>'G','Х'=>'H','Ĥ'=>'H','Ħ'=>'H','Ï'=>'I',
-            'Ĭ'=>'I','İ'=>'I','Į'=>'I','Ī'=>'I','Í'=>'I','Ì'=>'I',
-            'И'=>'I','Ǐ'=>'I','Ĩ'=>'I','Î'=>'I','Ĳ'=>'IJ','Ĵ'=>'J',
-            'Й'=>'J','Я'=>'Ja','Ю'=>'Ju','К'=>'K','Ķ'=>'K','Ĺ'=>'L',
-            'Л'=>'L','Ł'=>'L','Ŀ'=>'L','Ļ'=>'L','Ľ'=>'L','М'=>'M',
-            'Н'=>'N','Ń'=>'N','Ñ'=>'N','Ņ'=>'N','Ň'=>'N','Ō'=>'O',
-            'О'=>'O','Ǿ'=>'O','Ǒ'=>'O','Ơ'=>'O','Ŏ'=>'O','Ő'=>'O',
-            'Ø'=>'O','Ö'=>'O','Õ'=>'O','Ó'=>'O','Ò'=>'O','Ô'=>'O',
-            'Œ'=>'OE','П'=>'P','Ŗ'=>'R','Р'=>'R','Ř'=>'R','Ŕ'=>'R',
-            'Ŝ'=>'S','Ş'=>'S','Š'=>'S','Ș'=>'S','Ś'=>'S','С'=>'S',
-            'Ш'=>'Sh','Щ'=>'Shch','Ť'=>'T','Ŧ'=>'T','Ţ'=>'T','Ț'=>'T',
-            'Т'=>'T','Ů'=>'U','Ű'=>'U','Ŭ'=>'U','Ũ'=>'U','Ų'=>'U',
-            'Ū'=>'U','Ǜ'=>'U','Ǚ'=>'U','Ù'=>'U','Ú'=>'U','Ü'=>'U',
-            'Ǘ'=>'U','Ǖ'=>'U','У'=>'U','Ư'=>'U','Ǔ'=>'U','Û'=>'U',
-            'В'=>'V','Ŵ'=>'W','Ы'=>'Y','Ŷ'=>'Y','Ý'=>'Y','Ÿ'=>'Y',
-            'Ź'=>'Z','З'=>'Z','Ż'=>'Z','Ž'=>'Z','Ж'=>'Zh','á'=>'a',
-            'ă'=>'a','â'=>'a','à'=>'a','ā'=>'a','ǻ'=>'a','å'=>'a',
-            'ä'=>'ae','ą'=>'a','ǎ'=>'a','ã'=>'a','а'=>'a','ª'=>'a',
-            'æ'=>'ae','ǽ'=>'ae','б'=>'b','č'=>'c','ç'=>'c','ц'=>'c',
-            'ċ'=>'c','ĉ'=>'c','ć'=>'c','ч'=>'ch','ð'=>'dj','ď'=>'dj',
-            'д'=>'dj','đ'=>'dj','э'=>'e','é'=>'e','ё'=>'e','ë'=>'e',
-            'ê'=>'e','е'=>'e','ĕ'=>'e','è'=>'e','ę'=>'e','ě'=>'e',
-            'ė'=>'e','ē'=>'e','ƒ'=>'f','ф'=>'f','ġ'=>'g','ĝ'=>'g',
-            'ğ'=>'g','г'=>'g','ģ'=>'g','х'=>'h','ĥ'=>'h','ħ'=>'h',
-            'ǐ'=>'i','ĭ'=>'i','и'=>'i','ī'=>'i','ĩ'=>'i','į'=>'i',
-            'ı'=>'i','ì'=>'i','î'=>'i','í'=>'i','ï'=>'i','ĳ'=>'ij',
-            'ĵ'=>'j','й'=>'j','я'=>'ja','ю'=>'ju','ķ'=>'k','к'=>'k',
-            'ľ'=>'l','ł'=>'l','ŀ'=>'l','ĺ'=>'l','ļ'=>'l','л'=>'l',
-            'м'=>'m','ņ'=>'n','ñ'=>'n','ń'=>'n','н'=>'n','ň'=>'n',
-            'ŉ'=>'n','ó'=>'o','ò'=>'o','ǒ'=>'o','ő'=>'o','о'=>'o',
-            'ō'=>'o','º'=>'o','ơ'=>'o','ŏ'=>'o','ô'=>'o','ö'=>'o',
-            'õ'=>'o','ø'=>'o','ǿ'=>'o','œ'=>'oe','п'=>'p','р'=>'r',
-            'ř'=>'r','ŕ'=>'r','ŗ'=>'r','ſ'=>'s','ŝ'=>'s','ș'=>'s',
-            'š'=>'s','ś'=>'s','с'=>'s','ş'=>'s','ш'=>'sh','щ'=>'shch',
-            'ß'=>'ss','ţ'=>'t','т'=>'t','ŧ'=>'t','ť'=>'t','ț'=>'t',
-            'у'=>'u','ǘ'=>'u','ŭ'=>'u','û'=>'u','ú'=>'u','ų'=>'u',
-            'ù'=>'u','ű'=>'u','ů'=>'u','ư'=>'u','ū'=>'u','ǚ'=>'u',
-            'ǜ'=>'u','ǔ'=>'u','ǖ'=>'u','ũ'=>'u','ü'=>'u','в'=>'v',
-            'ŵ'=>'w','ы'=>'y','ÿ'=>'y','ý'=>'y','ŷ'=>'y','ź'=>'z',
-            'ž'=>'z','з'=>'z','ż'=>'z','ж'=>'zh','ь'=>'','ъ'=>'',
-            'њ'=>'nj','љ'=>'lj','ђ'=>'dj','џ'=>'dz','ћ'=>'c','ј'=>'j',
-            '\''=>'',
-        ];
+        $allowed = mb_str_split($allowedChars);
 
-        if ($allowedRegexPart !== '') {
-            foreach (mb_str_split($allowedRegexPart) as $diacriticsKey) {
-                unset($diacritics[$diacriticsKey]);
-            }
-        }
+        $transliterated = preg_replace_callback(
+            '/[^\x00-\x7F]/u',
+            static fn (array $match): string => in_array($match[0], $allowed, true) ? $match[0] : u($match[0])->ascii()->toString(),
+            trim($string),
+        ) ?? throw new RuntimeException(preg_last_error_msg());
 
-        $result = trim(preg_replace("/([^\pL\pN$allowedRegexPart])+/u", $replacement, strtr(trim($string), $diacritics)), '-');
+        $allowedClass = preg_quote($allowedChars, '/');
+        $result = preg_replace('/[^\pL\pN'.$allowedClass.']+/u', $replacement, $transliterated)
+            ?? throw new RuntimeException(preg_last_error_msg());
+        $result = preg_replace('/ {2,}/', ' ', $result) ?? throw new RuntimeException(preg_last_error_msg());
+        $result = trim($result, " -".$replacement);
 
         if ($convertToLowercase) {
-            $result = strtolower($result);
+            $result = mb_strtolower($result);
         }
 
         return new UnicodeString($result);

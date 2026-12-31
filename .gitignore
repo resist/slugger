@@ -3,5 +3,13 @@ composer.phar
 composer.lock
 vendor/
 
+# Nette Tester output
+tests/**/output/
+
 # PHPStorm files
 .idea/
+
+# LLM
+AGENTS.md
+AGENTS_NOTES.md
+CLAUDE.md

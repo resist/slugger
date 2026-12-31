@@ -1,40 +1,52 @@
 <?php declare(strict_types=1);
 
-namespace resist\Slugger\Tests;
-
-use PHPUnit\Framework\Attributes\DataProvider;
 use resist\Slugger\Slugger;
-use PHPUnit\Framework\TestCase;
 use Symfony\Component\String\Slugger\AsciiSlugger;
+use Tester\Assert;
 
-final class SluggerTest extends TestCase
-{
-    #[DataProvider('getSlugTestCases')]
-    public function testSlug(string|int|float $string, string $allowedChars, string $replacement, bool $lowercase, string $output): void
-    {
-        $cleaner = new Slugger(new AsciiSlugger());
+require __DIR__ . '/bootstrap.php';
 
-        self::assertEquals($cleaner->customSlug($string, $allowedChars, $replacement, $lowercase), $output);
-    }
+$slugger = new Slugger(new AsciiSlugger());
 
-    /**
-     * @return array{string, string, string, bool, string} input, allowed, replacement, toLowercase, expected
-     */
-    public static function getSlugTestCases(): array
-    {
-        return [
-            ['valid string', '', '-', true, 'valid-string'],
-            ['valid string', ' ', '-', true, 'valid string'],
-            ['@valid string?', ' @', '_', false, '@valid string_'],
-            ['@ÁRVÍZTŰRŐTÜKÖRFÚRÓGÉP', '', '-', true, 'arvizturotukorfurogep'],
-            ['ÁRVÍZTŰRŐTÜKÖRFÚRÓGÉP?', '', '-', true, 'arvizturotukorfurogep'],
-            ['Á@RVÍZTŰRŐTÜKÖRFÚRÓGÉP', '', '-', true, 'a-rvizturotukorfurogep'],
-            ['ÁRVÍZTŰRŐTÜKÖRFÚRÓGÉP', '', '-', false, 'ARVIZTUROTUKORFUROGEP'],
-            ['@Á:RVÍZTŰRŐTÜKÖRFÚRÓGÉP', 'ÁÍŰŐÜÖÚÓÉ', '-', false, 'Á-RVÍZTŰRŐTÜKÖRFÚRÓGÉP'],
-            [' Trimmed String With Special Character_ ', '', '-', true, 'trimmed-string-with-special-character'],
-            [' Trimmed String With Special Characte?r ', '', '-', true, 'trimmed-string-with-special-characte-r'],
-            ['Magyar szöveg speciális karakterek tiltásával és szóközökkel. Üzbég.', ' ÁÍŰŐÜÖÚÓÉáíűőüöúóé', '', false, 'Magyar szöveg speciális karakterek tiltásával és szóközökkel Üzbég'],
-            ['[ABC] a.d-2 (mód.txt', ' ÁÍŰŐÜÖÚÓÉáíűőüöúóé._-', '', false, 'ABC a.d-2 mód.txt'],
-        ];
-    }
+// slug(): Symfony's ASCII slugger
+Assert::same('Arvizturo-tukorfurogep', $slugger->slug('Árvíztűrő tükörfúrógép')->toString());
+Assert::same('a_b', $slugger->slug('a b', '_')->toString());
+
+// customSlug(): [input, allowed chars, replacement, lowercase, expected]
+$cases = [
+    ['valid string', '', '-', true, 'valid-string'],
+    ['valid string', ' ', '-', true, 'valid string'],
+    ['@valid string?', ' @', '_', false, '@valid string'],
+    ['@ÁRVÍZTŰRŐTÜKÖRFÚRÓGÉP', '', '-', true, 'arvizturotukorfurogep'],
+    ['ÁRVÍZTŰRŐTÜKÖRFÚRÓGÉP?', '', '-', true, 'arvizturotukorfurogep'],
+    ['Á@RVÍZTŰRŐTÜKÖRFÚRÓGÉP', '', '-', true, 'a-rvizturotukorfurogep'],
+    ['ÁRVÍZTŰRŐTÜKÖRFÚRÓGÉP', '', '-', false, 'ARVIZTUROTUKORFUROGEP'],
+    ['@Á:RVÍZTŰRŐTÜKÖRFÚRÓGÉP', 'ÁÍŰŐÜÖÚÓÉ', '-', false, 'Á-RVÍZTŰRŐTÜKÖRFÚRÓGÉP'],
+    [' Trimmed String With Special Character_ ', '', '-', true, 'trimmed-string-with-special-character'],
+    [' Trimmed String With Special Characte?r ', '', '-', true, 'trimmed-string-with-special-characte-r'],
+    ['Magyar szöveg speciális karakterek tiltásával és szóközökkel. Üzbég.', ' ÁÍŰŐÜÖÚÓÉáíűőüöúóé', '', false, 'Magyar szöveg speciális karakterek tiltásával és szóközökkel Üzbég'],
+    ['[ABC] a.d-2 (mód.txt', ' ÁÍŰŐÜÖÚÓÉáíűőüöúóé._-', '', false, 'ABC a.d-2 mód.txt'],
+    // File names: no leftover replacement next to spaces, no double spaces
+    ['Árvíztűrő tükörfúrógép / Ház: 2.0', '. _-', '', false, 'Arvizturo tukorfurogep Haz 2.0'],
+    ['Árvíztűrő tükörfúrógép / Ház: 2.0', Slugger::HUNGARIAN_ACCENTS . '. _-', '', false, 'Árvíztűrő tükörfúrógép Ház 2.0'],
+    ['Beam #3 (rev.2)', '. _-', '', false, 'Beam 3 rev.2'],
+    ['Müller Straße – über', '. _-', '', false, 'Muller Strasse - uber'],
+    ['Кран 5т', '. _-', '', false, 'Kran 5t'],
+    // Kept accents are lowercased too
+    ['ÁRVÍZ', Slugger::HUNGARIAN_ACCENTS, '-', true, 'árvíz'],
+    // Allowed characters are literals, not regex syntax
+    ['a]b\\c/d^e', ']\\^', '-', false, 'a]b\\c-d^e'],
+];
+foreach ($cases as [$input, $allowedChars, $replacement, $lowercase, $expected]) {
+    Assert::same(
+        $expected,
+        $slugger->customSlug($input, $allowedChars, $replacement, $lowercase)->toString(),
+        json_encode([$input, $allowedChars, $replacement, $lowercase], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+    );
 }
+
+// Invalid UTF-8
+Assert::exception(
+    static fn () => $slugger->customSlug("abc\xC3\x28", ' ', ''),
+    RuntimeException::class,
+);
