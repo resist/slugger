@@ -8,6 +8,7 @@
 
 namespace resist\Slugger;
 
+use Normalizer;
 use RuntimeException;
 use Symfony\Component\String\AbstractUnicodeString;
 use Symfony\Component\String\Slugger\SluggerInterface;
@@ -40,6 +41,7 @@ final class Slugger implements SluggerInterface
      * Readable slug, typically for file names: keeps letters, digits and the explicitly allowed characters.
      *
      * Steps:
+     * 0. The input and $allowedChars are normalized to NFC, so decomposed accents (e.g. macOS file names) are kept too.
      * 1. Every non-ASCII character that is not in $allowedChars is transliterated to ASCII by Symfony String
      *    (`Á` → `A`, `ß` → `ss`, Cyrillic → Latin). Characters with no ASCII equivalent are dropped.
      * 2. Every run of characters that are neither letters, digits nor in $allowedChars is replaced by a single
@@ -57,7 +59,7 @@ final class Slugger implements SluggerInterface
      * @param string $allowedChars Literal characters to keep as they are (not a regex: `.`, `-`, `]` etc. are safe)
      * @param string $replacement Inserted in place of each run of disallowed characters
      * @param bool $convertToLowercase Lowercase the result
-     * @throws RuntimeException On a PCRE failure (e.g. invalid UTF-8 input)
+     * @throws RuntimeException On invalid UTF-8 input or a PCRE failure
      */
     public function customSlug(string $string, string $allowedChars = '', string $replacement = '-', bool $convertToLowercase = false): AbstractUnicodeString
     {
@@ -65,6 +67,8 @@ final class Slugger implements SluggerInterface
             return $this->slug($string, $replacement);
         }
 
+        $string = $this->toNfc($string);
+        $allowedChars = $this->toNfc($allowedChars);
         $allowed = mb_str_split($allowedChars);
 
         $transliterated = preg_replace_callback(
@@ -77,12 +81,25 @@ final class Slugger implements SluggerInterface
         $result = preg_replace('/[^\pL\pN'.$allowedClass.']+/u', $replacement, $transliterated)
             ?? throw new RuntimeException(preg_last_error_msg());
         $result = preg_replace('/ {2,}/', ' ', $result) ?? throw new RuntimeException(preg_last_error_msg());
-        $result = trim($result, " -".$replacement);
+        $result = mb_trim($result, ' -'.$replacement);
 
         if ($convertToLowercase) {
             $result = mb_strtolower($result);
         }
 
         return new UnicodeString($result);
+    }
+
+    /**
+     * @throws RuntimeException On invalid UTF-8 input
+     */
+    private function toNfc(string $string): string
+    {
+        $normalized = Normalizer::normalize($string);
+        if (!is_string($normalized)) {
+            throw new RuntimeException('Invalid UTF-8 string.');
+        }
+
+        return $normalized;
     }
 }

@@ -64,6 +64,7 @@ customSlug(string $string, string $allowedChars = '', string $replacement = '-',
 
 ### customSlug() steps
 
+0. The input and `$allowedChars` are normalized to NFC, so decomposed accents (e.g. macOS file names) are kept too.
 1. Every non-ASCII character that is not allowed is transliterated to ASCII by Symfony String
    (`Á` → `A`, `ß` → `ss`, Cyrillic → Latin). Characters with no ASCII equivalent are dropped.
 2. Every run of characters that are neither letters, digits nor allowed is replaced by a single `$replacement`.

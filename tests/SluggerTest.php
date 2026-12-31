@@ -34,6 +34,12 @@ $cases = [
     ['Кран 5т', '. _-', '', false, 'Kran 5t'],
     // Kept accents are lowercased too
     ['ÁRVÍZ', Slugger::HUNGARIAN_ACCENTS, '-', true, 'árvíz'],
+    // Multibyte replacement: trimming must not cut a kept accent in half
+    ['BÓ!', Slugger::HUNGARIAN_ACCENTS, '–', false, 'BÓ'],
+    ['!a b!', ' ', '–', false, 'a b'],
+    // Decomposed (NFD) accents are normalized to NFC, so they can be kept
+    ["Ha\u{0301}z", Slugger::HUNGARIAN_ACCENTS, '-', false, 'Ház'],
+    ["Ha\u{0301}z", '', '-', true, 'haz'],
     // Allowed characters are literals, not regex syntax
     ['a]b\\c/d^e', ']\\^', '-', false, 'a]b\\c-d^e'],
 ];
